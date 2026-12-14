@@ -1,5 +1,9 @@
 # Spike: live push into a running Claude Code session
 
+> **Outcome:** channels (below) work, but need a start flag with a warning
+> screen. The product does not use them. It uses `asyncRewake` hooks, which
+> need no flag. See the section "Follow-up: asyncRewake hooks" at the end.
+
 Date: 2026-12-14. Claude Code version: 2.1.346. Phase 0 of `SPEC.md`.
 
 ## Result
@@ -92,3 +96,35 @@ writes a log to `/tmp/btw-spike.log` (change it with `BTW_SPIKE_LOG`).
 - Channels are a research preview. The flag and protocol can change.
 - The dev flag warning screen on every start hurts the setup budget. The fix
   is to get the plugin on the allowlist, which we do not control.
+
+## Follow-up: asyncRewake hooks (2026-12-14)
+
+The user rejected any start flag. Claude Code hooks have an option
+`"asyncRewake": true`: the hook runs in the background, and when it exits with
+code 2 its stderr is shown to Claude and an idle session wakes.
+
+Tested on Claude Code 2.1.346, with a normal settings file and no flags:
+
+| # | Test | Result |
+|---|---|---|
+| 8 | `SessionStart` hook with `asyncRewake`, sleeps 12 s, exits 2. | The idle session woke and answered. |
+| 9 | Same on `Stop`. | Each time a turn ended, a new hook started and woke the session again. This also showed the loop risk: a hook that always exits 2 wakes the session every few seconds. |
+| 10 | Pressing Escape during the woken turn. | An interrupted turn does not fire `Stop`, so no new watcher starts. The next prompt fixes this. |
+| 11 | The real plugin, end to end. | A blocker posted from the CLI woke an idle agent within seconds. |
+
+Design that follows from this (see `SPEC.md` section 5): the watcher starts on
+`Stop`, waits on the server's long-poll endpoint, wakes only for live posts,
+and exits on its own when a new prompt or a newer watcher takes over.
+
+Other facts found:
+
+- Claude Code gives hooks no version variable. The watcher runs
+  `claude --version` once (cached) and stays off below 2.1.346, so an older
+  version that ignores `asyncRewake` can never block a session in the
+  foreground.
+- `PreToolUse` `additionalContext` reaches the agent together with the tool
+  result, after the tool ran. A warning before an edit needs
+  `permissionDecision: "deny"` with a reason.
+- The MCP server and hooks of a plugin get `CLAUDE_CODE_SESSION_ID` in their
+  environment (not documented; the bridge falls back to the newest session
+  state for the project directory if it is missing).

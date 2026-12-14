@@ -235,7 +235,20 @@ def test_session_summary(client_env, repo, token):
     run(hooks.post_session_summary, repo)  # only once
     msgs = Client(client_env.url, token).messages(ROOM, bodies=True)["messages"]
     assert len(msgs) == 1 and msgs[0]["kind"] == "session_summary"
-    assert "1 file(s) edited" in msgs[0]["summary"] and "a.py" in msgs[0]["body"]
+    assert "1 file(s) changed" in msgs[0]["summary"] and "a.py" in msgs[0]["body"]
+
+
+def test_session_summary_counts_files_from_commits(client_env, repo, token):
+    """Files changed with shell commands show up through the commits."""
+    run(hooks.session_start, repo)
+    (repo / "b.txt").write_text("hello\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "Add b")
+    run(hooks.post_tool, repo, tool_name="Bash", tool_input={"command": "git commit -m 'Add b'"})
+    run(hooks.post_session_summary, repo)
+    m = [m for m in Client(client_env.url, token).messages(ROOM, bodies=True)["messages"]
+         if m["kind"] == "session_summary"][0]
+    assert "1 commit(s), 1 file(s) changed" in m["summary"] and m["files"] == ["b.txt"]
 
 
 def test_no_summary_for_read_only_session(client_env, repo, token):

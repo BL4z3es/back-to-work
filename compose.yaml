@@ -1,0 +1,36 @@
+# Start:         docker compose up -d
+# Create token:  docker compose exec server back-to-work token create --name <machine> --url <public-url>
+#
+# HTTPS (recommended when agents connect over a network): point a DNS name at
+# this machine, then run:
+#   BTW_DOMAIN=btw.example.com docker compose --profile https up -d
+# Caddy gets a certificate automatically. Agents then use https://btw.example.com
+services:
+  server:
+    build: .
+    image: back-to-work:latest
+    restart: unless-stopped
+    ports:
+      - "${BTW_PORT:-8787}:8787"
+    volumes:
+      - btw-data:/data
+    environment:
+      BTW_RETENTION_DAYS: "${BTW_RETENTION_DAYS:-30}"
+      BTW_ROOM_POSTS_PER_MINUTE: "${BTW_ROOM_POSTS_PER_MINUTE:-30}"
+
+  https:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${BTW_DOMAIN:-set-BTW_DOMAIN.invalid} --to server:8787
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - server
+
+volumes:
+  btw-data:
+  caddy-data:

@@ -7,10 +7,8 @@ through one JSON file per Claude Code session.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
-import socket
 import time
 from pathlib import Path
 from typing import Optional
@@ -155,5 +153,7 @@ def cleanup(max_age_days: int = STALE_DAYS) -> None:
 
 def checkout_key(root: str) -> str:
     """Stable key for one checkout of a repo on one machine."""
+    import hashlib
+    import socket
     raw = f"{socket.gethostname()}:{os.path.realpath(root)}"
     return "checkout:" + hashlib.sha256(raw.encode()).hexdigest()[:24]

@@ -63,8 +63,17 @@ class Ctx:
                         or "unknown")
         self.cwd = inp.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
         self.cfg: Optional[Config] = load_config()
-        self.repo: Optional[RepoContext] = detect(self.cwd)
         self.client = Client(self.cfg.url, self.cfg.token, timeout=4) if self.cfg else None
+        self._repo: Optional[RepoContext] = None
+        self._repo_done = False
+
+    @property
+    def repo(self) -> Optional[RepoContext]:
+        # Found on first use: it runs git, which is the slow part of a hook.
+        if not self._repo_done:
+            self._repo = detect(self.cwd)
+            self._repo_done = True
+        return self._repo
 
     @property
     def ready(self) -> bool:
@@ -241,9 +250,10 @@ def _maybe_post_commit(ctx: Ctx) -> None:
         if int(ct) < started - 60:
             return  # not made in this session
         st["posted_commits"].append(h)
-        st["commits"].append({"hash": h, "subject": subject})
     files = (git(["diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "HEAD"], repo.root)
              or "").splitlines()
+    with state.session(ctx.session) as st:
+        st["commits"].append({"hash": h, "subject": subject, "files": files[:50]})
     try:
         make_post(ctx.client, repo, ctx.session, "commit",
                   f"Commit {h[:8]} on {repo.branch}: {subject}", files=files[:50])
@@ -255,20 +265,28 @@ def _maybe_post_commit(ctx: Ctx) -> None:
 
 def post_tool(inp: dict) -> Result:
     ctx = Ctx(inp)
-    if not ctx.ready:
-        return 0, None, None
     tool = inp.get("tool_name") or ""
     tin = inp.get("tool_input") or {}
+    # Fast path: this hook runs after every tool call. When there is nothing
+    # to record and the once-a-minute check is not due, do not run git.
+    is_git = tool == "Bash" and bool(GIT_COMMIT.search(tin.get("command") or "")
+                                     or GIT_PUSH.search(tin.get("command") or ""))
+    if not ctx.cfg:
+        return 0, None, None
+    if tool not in EDIT_TOOLS and not is_git:
+        st = state.load(ctx.session)
+        if time.time() - st["last_live_poll"] < LIVE_POLL_SECONDS:
+            return 0, None, None
+    if not ctx.ready:
+        return 0, None, None
     if tool in EDIT_TOOLS:
         rel = ctx.repo.rel_path(_tool_path(tin) or "")
         if rel:
             with state.session(ctx.session) as st:
                 if rel not in st["edited_files"]:
                     st["edited_files"].append(rel)
-    elif tool == "Bash":
-        cmd = tin.get("command") or ""
-        if GIT_COMMIT.search(cmd) or GIT_PUSH.search(cmd):
-            _maybe_post_commit(ctx)
+    elif is_git:
+        _maybe_post_commit(ctx)
 
     now = time.time()
     with state.session(ctx.session) as st:
@@ -432,8 +450,23 @@ def session_end(inp: dict) -> Result:
     return 0, None, None
 
 
+def changed_files(commits: list, edited: list) -> list:
+    """Files edited with tools plus files in the session's commits.
+
+    Agents also change files with shell commands, which the edit tracking
+    does not see. The commits catch those.
+    """
+    out = list(edited)
+    for c in commits:
+        for f in c.get("files") or []:
+            if f not in out:
+                out.append(f)
+    return out
+
+
 def session_summary_text(branch: str, commits: list, edited: list) -> Tuple[str, str]:
-    summary = f"Session ended on {branch}: {len(commits)} commit(s), {len(edited)} file(s) edited."
+    edited = changed_files(commits, edited)
+    summary = f"Session ended on {branch}: {len(commits)} commit(s), {len(edited)} file(s) changed."
     if commits:
         summary += f" Last commit: {commits[-1]['subject']}"
     lines = []
@@ -441,7 +474,7 @@ def session_summary_text(branch: str, commits: list, edited: list) -> Tuple[str,
         lines.append("Commits:")
         lines.extend(f"- {c['hash'][:8]} {c['subject']}" for c in commits[-20:])
     if edited:
-        lines.append("Files edited:")
+        lines.append("Files changed:")
         lines.extend(f"- {f}" for f in edited[:50])
     return summary, "\n".join(lines)
 
@@ -458,7 +491,7 @@ def post_session_summary(inp: dict) -> Result:
     summary, body = session_summary_text(ctx.repo.branch, commits, edited)
     try:
         make_post(ctx.client, ctx.repo, ctx.session, "session_summary", summary,
-                  body=body, files=edited[:50])
+                  body=body, files=changed_files(commits, edited)[:50])
     except ApiError:
         with state.session(ctx.session) as st:
             st["summary_posted"] = False
@@ -498,6 +531,17 @@ def main(argv=None) -> int:
     try:
         raw = sys.stdin.read() if not sys.stdin.isatty() else ""
         inp = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        _log_error(event)
+        return 0
+    return dispatch(event, inp)
+
+
+def dispatch(event: str, inp: dict) -> int:
+    handler = HANDLERS.get(event)
+    if handler is None:
+        return 0
+    try:
         code, out, err = handler(inp)
     except Exception:
         _log_error(event)

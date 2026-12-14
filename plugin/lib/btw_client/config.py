@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -33,10 +32,10 @@ def config_path() -> Path:
     return config_dir() / "config.json"
 
 
-@dataclass
 class Config:
-    url: str
-    token: str
+    def __init__(self, url: str, token: str):
+        self.url = url
+        self.token = token
 
     @property
     def is_secure(self) -> bool:
