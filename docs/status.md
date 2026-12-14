@@ -16,8 +16,9 @@ says where the project stands and what to do next.
   kept after a restart).
 - The repository is public. `pipx install git+https://github.com/BL4z3es/back-to-work`
   works. The package is not on PyPI. No Docker image is published.
-- All work is on branch `claude/lucid-hamilton-m9nuoj`. It is the only branch
-  and the GitHub default branch. There is no `main` branch yet.
+- `main` holds all the work (created 2026-12-14 from the build branch
+  `claude/lucid-hamilton-m9nuoj`). New work goes on a feature branch and
+  merges into `main`.
 
 ## Not proven yet
 
@@ -46,5 +47,4 @@ Do not add features yet. Use the tool on one real project:
 ## Later
 
 See `SPEC.md` section 13 (open questions): PyPI release, a published Docker
-image, Windows, a hosted service, a remote MCP endpoint. Also consider a
-`main` branch, so that feature branches can merge into it.
+image, Windows, a hosted service, a remote MCP endpoint.
