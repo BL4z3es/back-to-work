@@ -122,8 +122,14 @@ class Bridge:
         return state.latest_for_project(self.project_dir)
 
     def _is_reaction(self) -> bool:
+        """True if an update arrived shortly before and the user has not
+        prompted since. A turn the user started is the user's work."""
         st = self._session_state()
-        return bool(st and time.time() - (st.get("last_delivery_at") or 0) < REACTION_WINDOW)
+        if not st:
+            return False
+        delivered = st.get("last_delivery_at") or 0
+        return (time.time() - delivered < REACTION_WINDOW
+                and delivered > (st.get("last_prompt_at") or 0))
 
     def _rate_ok(self) -> bool:
         now = time.time()

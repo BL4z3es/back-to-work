@@ -66,6 +66,16 @@ def test_post_after_delivery_is_a_reaction(client_env, repo, token):
     assert m["caused_by_push"] is True
 
 
+def test_post_after_user_prompt_is_not_a_reaction(client_env, repo, token):
+    with state.session("me") as st:
+        st["project_dir"] = str(repo)
+        st["last_delivery_at"] = time.time() - 5
+        st["last_prompt_at"] = time.time()  # e.g. the user ran /publish
+    text, _ = call(Bridge(str(repo), "me"), "post", summary="User asked for this", kind="finding")
+    assert "reaction" not in text
+    assert Client(client_env.url, token).messages(ROOM)["messages"][0]["caused_by_push"] is False
+
+
 def test_reaction_detected_without_session_id(client_env, repo, token):
     with state.session("abc") as st:
         st["project_dir"] = str(repo)

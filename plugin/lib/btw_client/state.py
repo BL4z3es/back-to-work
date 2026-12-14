@@ -29,6 +29,7 @@ DEFAULTS = {
     "delivered": [],        # message ids already shown in this session
     "last_live_poll": 0.0,
     "last_delivery_at": 0.0,
+    "last_prompt_at": 0.0,
     "last_wake_at": 0.0,
     "watcher_nonce": None,
     "warned_files": [],

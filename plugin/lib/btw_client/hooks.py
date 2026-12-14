@@ -154,6 +154,7 @@ def prompt(inp: dict) -> Result:
     ctx = Ctx(inp)
     with state.session(ctx.session) as st:
         st["watcher_nonce"] = None  # a turn starts: the watcher must stop
+        st["last_prompt_at"] = time.time()  # posts in this turn are the user's, not reactions
         cursor = st["all_cursor"]
         delivered = set(st["delivered"])
     if not ctx.ready:
@@ -213,10 +214,16 @@ def pre_edit(inp: dict) -> Result:
     with state.session(ctx.session) as st:
         st["warned_files"].append(rel)
     text = fmt.render(
-        f"back-to-work: other agents posted about {rel} in the last 24 hours. "
-        "Check for conflicting work before you change it:",
+        f"back-to-work paused this edit once: other agents posted about {rel} in the last "
+        "24 hours. Check that your change does not conflict, then retry the same edit. "
+        "It will not be paused again for this file in this session.",
         hits, fmt.HOT_FILE, note=False)
-    return 0, _json("PreToolUse", context=text), None
+    # Text added with additionalContext reaches the agent only after the
+    # tool has run. A one-time deny delivers the warning before the edit.
+    out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                  "permissionDecision": "deny",
+                                  "permissionDecisionReason": text}}
+    return 0, json.dumps(out), None
 
 
 # ---- P3 + R5 mid-turn: after each tool call --------------------------------

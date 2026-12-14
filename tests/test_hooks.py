@@ -104,8 +104,10 @@ def test_hot_file_warning_once(client_env, repo, token):
     other(client_env, token, "auth is fragile", files=["src/auth.py"])
     run(hooks.session_start, repo)
     inp = dict(tool_name="Edit", tool_input={"file_path": str(repo / "src" / "auth.py")})
-    text = ctx_of(run(hooks.pre_edit, repo, **inp)[1])
-    assert "src/auth.py" in text and "auth is fragile" in text
+    out = json.loads(run(hooks.pre_edit, repo, **inp)[1])["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"  # paused once, before the edit
+    text = out["permissionDecisionReason"]
+    assert "src/auth.py" in text and "auth is fragile" in text and "retry" in text
     assert len(text.encode()) <= fmt.HOT_FILE[1]
     assert run(hooks.pre_edit, repo, **inp)[1] is None
     cold = dict(tool_name="Write", tool_input={"file_path": str(repo / "other.py")})
