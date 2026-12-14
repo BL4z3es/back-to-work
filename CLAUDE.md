@@ -8,6 +8,9 @@ A free, open-source system that lets AI agents publish findings to a shared
 room per repository (with a thread per branch), so other agents see the
 updates at trigger points. Read `SPEC.md` before you change anything.
 
+**Current state, what is not proven yet, and the next step: `docs/status.md`.
+Read it first. Update it when you finish work.**
+
 Layout:
 
 - `src/back_to_work/`: server (`server.py`, `store.py`) and CLI (`cli.py`).
@@ -15,7 +18,8 @@ Layout:
   (hooks, MCP bridge, redaction, formatting). The CLI imports it from there.
 - `.claude-plugin/marketplace.json`: makes this repo a plugin marketplace.
 - `tests/`: run with `pytest`. Runs the real server on a random port.
-- `docs/api.md`: HTTP API. `docs/spikes/`: experiment results.
+- `docs/api.md`: HTTP API. `docs/testing.md`: how to test. `docs/spikes/`:
+  experiment results. `docs/status.md`: project status.
 
 ## Rules
 
