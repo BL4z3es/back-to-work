@@ -1,0 +1,1 @@
+{"mcpServers":{"btw-spike":{"command":"python3","args":["spikes/live-push/plugin/back-to-work/channel_server.py"]}}}

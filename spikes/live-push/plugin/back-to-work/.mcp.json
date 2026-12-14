@@ -1,0 +1,1 @@
+{"mcpServers":{"btw":{"command":"python3","args":["${CLAUDE_PLUGIN_ROOT}/channel_server.py"]}}}
