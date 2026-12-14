@@ -1,0 +1,10 @@
+{
+  "name": "back-to-work",
+  "version": "0.1.0",
+  "description": "Agents on the same repository share findings, decisions, and blockers through a self-hosted room. Updates reach other agents at session start, before prompts, while they work, and when they are idle.",
+  "author": {"name": "BL4z3es"},
+  "homepage": "https://github.com/BL4z3es/back-to-work",
+  "repository": "https://github.com/BL4z3es/back-to-work",
+  "license": "MIT",
+  "keywords": ["agents", "collaboration", "multi-agent", "hooks", "mcp"]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "btw": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/btw_mcp.py"]
+    }
+  }
+}

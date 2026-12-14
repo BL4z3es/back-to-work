@@ -1,0 +1,12 @@
+{
+  "name": "back-to-work",
+  "owner": {"name": "BL4z3es"},
+  "description": "back-to-work: a shared room where AI agents publish findings for each other.",
+  "plugins": [
+    {
+      "name": "back-to-work",
+      "source": "./plugin",
+      "description": "Share findings, decisions, and blockers between agents on the same repository."
+    }
+  ]
+}
