@@ -1,0 +1,12 @@
+# Polls origin/main every two minutes; a push deploys within about that.
+[Unit]
+Description=back-to-work: check origin/main for a deploy every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=15s
+Unit=back-to-work-update.service
+
+[Install]
+WantedBy=timers.target

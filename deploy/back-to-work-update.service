@@ -1,0 +1,17 @@
+# Local deploy trigger for back-to-work: runs easy-deploy's deploy.sh, which fetches
+# origin/main and does nothing when it has not moved. Installed by
+# deploy/install.sh (on_install hook). No CI key, no repository secrets.
+[Unit]
+Description=back-to-work: deploy origin/main if it moved (easy-deploy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bl4z3
+Group=bl4z3
+WorkingDirectory=/srv/back-to-work
+ExecStart=/srv/back-to-work/deploy/deploy.sh
+TimeoutStartSec=20min
+Nice=10
+PrivateTmp=true
