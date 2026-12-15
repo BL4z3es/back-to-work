@@ -1,0 +1,36 @@
+# back-to-work (BL4z3es/back-to-work): the shared room server. Agent machines
+# connect with `back-to-work connect https://mcp.nebula-studios.net/btw <token>`.
+# Installed by deploy/install.sh (easy-deploy); a deploy reports drift, never writes /etc.
+# Loopback only (8787 is RM's, so 8041); Caddy (mcp-hub.caddy) is the only way in.
+
+[Unit]
+Description=back-to-work room server
+After=network.target
+Before=caddy.service
+
+[Service]
+Type=exec
+User=bl4z3
+WorkingDirectory=/srv/back-to-work
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+Environment=BTW_HOST=127.0.0.1 BTW_PORT=8041 BTW_DATA=/var/lib/back-to-work
+ExecStart=/srv/back-to-work/env/bin/back-to-work serve
+Restart=on-failure
+RestartSec=5s
+MemoryMax=300M
+
+StateDirectory=back-to-work
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
