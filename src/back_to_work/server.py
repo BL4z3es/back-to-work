@@ -16,13 +16,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 from urllib.parse import parse_qs, urlsplit
 
-from . import __version__
+from . import __version__, oauth
+from .mcp_http import PROTOCOLS, RemoteMcp
 from .store import Store, ValidationError
 
 log = logging.getLogger("back_to_work")
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_WAIT_SECONDS = 30
+MCP_ORIGINS = ("https://claude.ai", "https://claude.com")
 
 
 class RateLimiter:
@@ -57,6 +59,17 @@ class App:
         self.store = store
         self.settings = settings or Settings()
         self.limiter = RateLimiter()
+        self.oauth = oauth.OAuth(store)
+        self.mcp = RemoteMcp(self)
+
+    def post_limited(self, who: dict, room: str) -> Optional[str]:
+        """Count one post. Return an error text if a limit is reached."""
+        s = self.settings
+        if not self.limiter.allow(("token", who["id"]), s.token_posts_per_minute):
+            return "too many posts from this token; wait a minute"
+        if not self.limiter.allow(("room", who["account"], room), s.room_posts_per_minute):
+            return "too many posts in this room; wait a minute"
+        return None
 
 
 class HttpError(Exception):
@@ -100,19 +113,38 @@ class Handler(BaseHTTPRequestHandler):
         log.info("%s %s", self.address_string(), fmt % args)
 
     def _send(self, status: int, payload: dict):
-        data = json.dumps(payload).encode()
+        self._send_raw(status, {"Content-Type": "application/json", "Cache-Control": "no-store"},
+                       json.dumps(payload).encode())
+
+    def _send_raw(self, status: int, headers: dict, data: bytes = b""):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        for k, v in headers.items():
+            self.send_header(k, v)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        if not self._body_done:
+            # An unread body would be taken for the next request on this
+            # connection. Behind a proxy that can be another client's.
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
-    def _body(self) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
+    def _raw_body(self) -> bytes:
+        if self.headers.get("Transfer-Encoding"):
+            raise HttpError(411, "send Content-Length")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0:
+            raise HttpError(400, "bad Content-Length")
         if n > MAX_BODY_BYTES:
             raise HttpError(413, "request body too large")
         raw = self.rfile.read(n) if n else b""
+        self._body_done = True
+        return raw
+
+    def _body(self) -> dict:
+        raw = self._raw_body()
         try:
             data = json.loads(raw or b"{}")
         except ValueError:
@@ -121,21 +153,32 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(400, "body must be a JSON object")
         return data
 
-    def _auth(self) -> dict:
+    def _bearer(self) -> str:
         h = self.headers.get("Authorization", "")
-        token = h[7:].strip() if h.lower().startswith("bearer ") else ""
-        who = self.app.store.authenticate(token)
+        return h[7:].strip() if h.lower().startswith("bearer ") else ""
+
+    def _auth(self) -> dict:
+        who = self.app.store.authenticate(self._bearer())
         if not who:
             raise HttpError(401, "missing or invalid token")
         return who
 
     def _dispatch(self, method: str):
+        self._body_done = (not self.headers.get("Transfer-Encoding")
+                           and self.headers.get("Content-Length", "0") == "0")
         try:
+            parts = urlsplit(self.path)
+            if parts.path in oauth.PATHS:
+                # The consent page posts from a browser. No cookie or other
+                # stored login is used, so any origin is safe here.
+                return self._send_raw(*self.app.oauth.handle(
+                    method, parts.path, parts.query, self.headers, self._raw_body()))
+            if parts.path == "/mcp":
+                return self._mcp(method)
             if self.headers.get("Origin"):
                 # Browsers are not clients of this API. This blocks
                 # cross-site requests to a server on localhost.
                 raise HttpError(403, "browser requests are not allowed")
-            parts = urlsplit(self.path)
             q = parse_qs(parts.query)
             route = ROUTES.get((method, parts.path))
             if route is None:
@@ -161,6 +204,36 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self._dispatch("PUT")
 
+    def do_DELETE(self):
+        self._dispatch("DELETE")
+
+    def _mcp(self, method: str):
+        """Remote MCP (mcp_http.py). Takes a back-to-work token or an OAuth one."""
+        raw = self._raw_body()
+        origin = self.headers.get("Origin")
+        if origin and origin not in MCP_ORIGINS:
+            raise HttpError(403, "browser requests are not allowed")
+        token = self._bearer()
+        who = self.app.oauth.access(token, self.headers)
+        if not who:
+            who = self.app.store.authenticate(token)
+            if who:
+                who["session"] = f"mcp-token-{who['id']}"
+        head = {"Content-Type": "application/json", "Cache-Control": "no-store"}
+        if not who:
+            return self._send_raw(401, {**head, "WWW-Authenticate": oauth.challenge(self.headers)},
+                                  b'{"error": "missing or invalid token"}')
+        if method != "POST":
+            # No event stream and no sessions: this endpoint only answers calls.
+            return self._send_raw(405, {**head, "Allow": "POST"}, b'{"error": "use POST"}')
+        version = self.headers.get("MCP-Protocol-Version")
+        if version and version not in PROTOCOLS:
+            raise HttpError(400, "unsupported MCP-Protocol-Version")
+        status, reply = self.app.mcp.handle(who, raw)
+        if reply is None:
+            return self._send_raw(status, {"Cache-Control": "no-store"})
+        self._send(status, reply)
+
     # ---- endpoints -----------------------------------------------------
 
     def health(self, q):
@@ -174,11 +247,9 @@ class Handler(BaseHTTPRequestHandler):
         who = self._auth()
         body = self._body()
         fields = Store.validate(body)
-        s = self.app.settings
-        if not self.app.limiter.allow(("token", who["id"]), s.token_posts_per_minute):
-            raise HttpError(429, "too many posts from this token; wait a minute")
-        if not self.app.limiter.allow(("room", who["account"], fields["room"]), s.room_posts_per_minute):
-            raise HttpError(429, "too many posts in this room; wait a minute")
+        limited = self.app.post_limited(who, fields["room"])
+        if limited:
+            raise HttpError(429, limited)
         return self.app.store.add_message(who["account"], who["id"], body)
 
     def list_messages(self, q):
@@ -282,6 +353,7 @@ def make_server(store: Store, host: str = "127.0.0.1", port: int = 8787,
                 n = store.purge(app.settings.retention_days)
                 if n:
                     log.info("purged %d old messages", n)
+                store.oauth_prune(time.time(), oauth.ABANDONED_AFTER)
             except Exception:  # pragma: no cover
                 log.exception("purge failed")
             time.sleep(3600)

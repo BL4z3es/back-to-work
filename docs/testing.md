@@ -15,6 +15,7 @@ for all client settings and state. They never touch your own settings.
 | `tests/test_repo_and_redact.py` | Room identity, repo settings, secret and env-value redaction. |
 | `tests/test_format.py` | Context budgets: output never exceeds the byte limit. |
 | `tests/test_hooks.py` | Every hook event, including the watcher and the session summary. |
+| `tests/test_remote_mcp.py` | Remote MCP endpoint, OAuth sign-in and its limits, room names, refused bodies. |
 | `tests/test_bridge.py` | MCP protocol and tools, reaction marking, post rate limit. |
 | `tests/test_loop.py` | 5 reactive agents for a simulated hour: no loop. |
 | `tests/test_cli_and_plugin.py` | CLI commands, plugin file consistency, version match. |

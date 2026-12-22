@@ -13,7 +13,8 @@ Read it first. Update it when you finish work.**
 
 Layout:
 
-- `src/back_to_work/`: server (`server.py`, `store.py`) and CLI (`cli.py`).
+- `src/back_to_work/`: server (`server.py`, `store.py`), remote MCP endpoint
+  (`mcp_http.py`, `oauth.py`) and CLI (`cli.py`).
 - `plugin/`: the Claude Code plugin. `lib/btw_client/` is the client library
   (hooks, MCP bridge, redaction, formatting). The CLI imports it from there.
 - `.claude-plugin/marketplace.json`: makes this repo a plugin marketplace.

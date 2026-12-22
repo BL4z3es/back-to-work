@@ -68,6 +68,23 @@ CREATE TABLE IF NOT EXISTS cursors (
     updated_at REAL NOT NULL,
     PRIMARY KEY (account, token_id, room, key)
 );
+CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    secret_hash TEXT,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    grant_id TEXT NOT NULL,
+    resource TEXT NOT NULL,
+    token_id INTEGER NOT NULL,
+    expires_at REAL NOT NULL,
+    used_at REAL
+);
 """
 
 
@@ -169,6 +186,73 @@ class Store:
             )
             self.db.commit()
             return cur.rowcount > 0
+
+    def touch_token(self, token_id: int) -> None:
+        with self._lock:
+            self.db.execute("UPDATE tokens SET last_used_at=? WHERE id=?", (time.time(), token_id))
+            self.db.commit()
+
+    # ---- OAuth (oauth.py) ---------------------------------------------
+
+    def oauth_client(self, client_id: str) -> Optional[dict]:
+        with self._lock:
+            row = self.db.execute("SELECT * FROM oauth_clients WHERE id=?", (client_id,)).fetchone()
+        return {**dict(row), "redirect_uris": json.loads(row["redirect_uris"])} if row else None
+
+    def oauth_add_client(self, client_id: str, name: str, redirect_uris: List[str],
+                         secret_hash: Optional[str], max_clients: int, grace: float) -> bool:
+        """Add a client. When the table is full, drop the oldest one that never
+        signed in, unless it is newer than `grace` seconds."""
+        now = time.time()
+        with self._lock:
+            n = self.db.execute("SELECT COUNT(*) FROM oauth_clients").fetchone()[0]
+            if n >= max_clients:
+                cur = self.db.execute(
+                    "DELETE FROM oauth_clients WHERE id = (SELECT id FROM oauth_clients"
+                    " WHERE created_at < ? AND id NOT IN (SELECT client_id FROM oauth_tokens)"
+                    " ORDER BY created_at LIMIT 1)", (now - grace,))
+                if not cur.rowcount:
+                    return False
+            self.db.execute("INSERT INTO oauth_clients VALUES (?,?,?,?,?)",
+                            (client_id, name, json.dumps(redirect_uris), secret_hash, now))
+            self.db.commit()
+            return True
+
+    def oauth_add_tokens(self, client_id: str, grant_id: str, resource: str, token_id: int,
+                         rows: Iterable[tuple]) -> None:
+        with self._lock:
+            self.db.executemany(
+                "INSERT INTO oauth_tokens (hash, kind, client_id, grant_id, resource, token_id,"
+                " expires_at) VALUES (?,?,?,?,?,?,?)",
+                [(h, kind, client_id, grant_id, resource, token_id, exp) for h, kind, exp in rows])
+            self.db.commit()
+
+    def oauth_token(self, token_hash: str, kind: str) -> Optional[dict]:
+        """A live OAuth token, with the back-to-work token it acts as."""
+        with self._lock:
+            row = self.db.execute(
+                "SELECT o.*, t.name, t.account FROM oauth_tokens o JOIN tokens t ON t.id = o.token_id"
+                " WHERE o.hash=? AND o.kind=? AND o.expires_at > ? AND t.revoked_at IS NULL",
+                (token_hash, kind, time.time())).fetchone()
+        return dict(row) if row else None
+
+    def oauth_use(self, token_hash: str) -> None:
+        with self._lock:
+            self.db.execute("UPDATE oauth_tokens SET used_at=? WHERE hash=?", (time.time(), token_hash))
+            self.db.commit()
+
+    def oauth_end_grant(self, grant_id: str) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM oauth_tokens WHERE grant_id=?", (grant_id,))
+            self.db.commit()
+
+    def oauth_prune(self, now: float, abandoned_after: float) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM oauth_tokens WHERE expires_at < ? OR token_id IN"
+                            " (SELECT id FROM tokens WHERE revoked_at IS NOT NULL)", (now,))
+            self.db.execute("DELETE FROM oauth_clients WHERE created_at < ? AND id NOT IN"
+                            " (SELECT client_id FROM oauth_tokens)", (now - abandoned_after,))
+            self.db.commit()
 
     # ---- messages -----------------------------------------------------
 

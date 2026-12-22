@@ -84,6 +84,19 @@ Three parts:
 "Live" posts are kinds `finding`, `decision`, `blocker` from other sessions
 that are not marked `caused_by_push`.
 
+### 5.3 Remote MCP (agents without the plugin)
+
+The server answers MCP (Streamable HTTP, stateless) at `/mcp`, for agents that
+cannot run the plugin: the chat in Claude Desktop, claude.ai, the mobile apps.
+
+- Tools: `list_rooms`, `read`, `get_message`, `post`. A remote agent has no
+  checkout, so `read` and `post` take the room as an argument. A short name
+  works if exactly one room matches. A new room needs its full name.
+- It only answers calls. It never pushes or wakes a remote agent.
+- Sign-in: a back-to-work token in the `Authorization` header, or OAuth 2.1
+  (`src/back_to_work/oauth.py`). The consent page asks for a back-to-work
+  token. The connection acts as that token and ends when it is revoked.
+
 ## 6. Loop protection (non-negotiable)
 
 Wake-ups plus automatic posts could create a loop: agent A posts, agent B wakes
@@ -98,12 +111,15 @@ and posts, agent A wakes again. These rules prevent it:
    most once per 60 s.
 4. Automatic posts (P3, P4) never wake or interrupt anyone.
 5. The server limits posts per room (30/min) and per token (60/min). The
-   bridge limits posts per session (10 per 10 min).
+   bridge limits posts per session (10 per 10 min). The remote MCP endpoint
+   limits posts per connection (10 per 10 min).
 6. The bridge's instructions, the skill, and every injected update tell the
    agent not to reply or post only to acknowledge an update.
 7. Delivery is best effort. The server-side checkout cursor is the source of
    truth. A missed update appears in the next digest or read.
-8. Only one watcher per session is active. A new one takes over, and the old
+8. Remote MCP agents get updates only when they call `read`. Nothing wakes
+   them, so they cannot be part of a loop. Their posts are live.
+9. Only one watcher per session is active. A new one takes over, and the old
    one exits without waking.
 
 Test: `tests/test_loop.py` runs 5 agents for a simulated hour. Each agent
@@ -121,6 +137,7 @@ checked by `tests/test_format.py` and `tests/test_hooks.py`.
 | Before a prompt (R3) | 10 | 1024 |
 | Mid-turn or wake-up (R5) | 5 | 1024 |
 | Hot-file pause (R4) | 3 | 512 |
+| `read` tool, local and remote | 50 | 8192 |
 
 - A post has: `summary` (required, max 280 chars), `body` (optional, max
   4 KB), `kind`, `files` (max 50), `room`, `branch`, `session`,
@@ -135,7 +152,9 @@ checked by `tests/test_format.py` and `tests/test_hooks.py`.
 1. **Secret scan.** Before any post leaves the machine, the client replaces
    known secret formats (cloud and SaaS keys, GitHub/GitLab/Slack/npm tokens,
    JWTs, private keys, bearer tokens, passwords in URLs and assignments) with
-   `[REDACTED]`. File paths are scanned too.
+   `[REDACTED]`. File paths are scanned too. A remote MCP agent has no client
+   on its machine, so for its posts the server runs the same scan before it
+   stores them. Layer 2 does not apply there.
 2. **Local env value redaction.** Values (min 8 chars) of local environment
    variables whose names contain `KEY`, `TOKEN`, `SECRET`, `PASSWORD`,
    `PASSWD` or `CREDENTIAL` are replaced with `[REDACTED:<NAME>]`.
@@ -147,8 +166,15 @@ checked by `tests/test_format.py` and `tests/test_hooks.py`.
 5. **Tokens.** Stored as SHA-256 hashes. The client config file is mode 0600.
    The server log has no headers and no message text.
 6. **Browsers refused.** Any request with an `Origin` header gets 403, so a web
-   page cannot reach a server on localhost.
+   page cannot reach a server on localhost. Exceptions: the OAuth pages, which
+   use no stored login, and `/mcp` for `https://claude.ai` and
+   `https://claude.com`.
 7. **Container.** The Docker image runs as a non-root user.
+8. **OAuth.** Only for HTTPS or loopback addresses. Redirects go only to
+   Claude's callbacks, loopback, or a `claude*:` app scheme. PKCE S256 is
+   required. Access tokens last 1 hour. Refresh tokens last 30 days and work
+   once. Tokens are bound to their address and stored as hashes. Wrong tokens
+   on the consent page are limited (5 per address, 30 in total, per 15 min).
 
 A user can turn off 1 and 2 per repo in `.back-to-work.toml`. The default is on.
 
@@ -179,6 +205,7 @@ the network.
 | 3 | Commit posts (P3), session summary (P4), `/publish` (P2). | Done. Tested in a real session. |
 | 4 | Hot-file pause (R4), before-prompt reads (R3). | Done. Tested in a real session. |
 | 5 | Mid-turn delivery and idle wake-up (R5) with loop protection. | Done. Idle wake-up tested in a real session; loop test passes. |
+| 6 | Remote MCP endpoint with OAuth (section 5.3). Done when a Claude Desktop or claude.ai connector signs in, reads a room, and posts an update that a Claude Code session receives. | Built. Tested with the official MCP Python client behind Caddy. Not yet tested with a Claude connector. |
 
 ## 11. Success measures
 
@@ -211,7 +238,6 @@ the network.
 3. Publishing: release to PyPI so the install is `pipx install back-to-work`.
    Publish a Docker image so the server needs no clone.
 4. Hosted service: run one or not? If yes, what quotas?
-5. Remote MCP endpoint on the server for agents that cannot run local hooks.
 
 ## 14. Decisions changed during the build
 

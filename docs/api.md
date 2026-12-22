@@ -81,6 +81,25 @@ token. They only move forward.
 - `GET /v1/cursors?room=<room>&key=<key>` returns `{"last_id": <int or null>}`.
 - `PUT /v1/cursors` with body `{"room", "key", "last_id"}` returns the new value.
 
+## Remote MCP
+
+`POST /mcp` takes one JSON-RPC message (MCP Streamable HTTP, no sessions, no
+event stream) and returns JSON. Tools: `list_rooms`, `read` (`room`, `limit`,
+`branch`), `get_message` (`id`), `post` (`room`, `summary`, `kind`, `body`,
+`files`, `branch`). It takes a back-to-work token or an OAuth access token.
+Unlike `POST /v1/messages`, it redacts known secret formats.
+
+OAuth 2.1 for `/mcp` (an OAuth token does not work on `/v1`):
+
+- `GET /.well-known/oauth-protected-resource/mcp`
+- `GET /.well-known/oauth-authorization-server` (also `openid-configuration`)
+- `POST /oauth/register`, `GET` and `POST /oauth/authorize`, `POST /oauth/token`
+
+Behind a proxy, send `X-Forwarded-Proto`. If the server is under a path, strip
+the path and send it as `X-Forwarded-Prefix`. Clients also ask for the metadata
+at the root of the host, for example
+`/.well-known/oauth-protected-resource/<path>/mcp`.
+
 ## Other
 
 - `GET /v1/health` (no token) returns `{"ok": true, "version"}`.
