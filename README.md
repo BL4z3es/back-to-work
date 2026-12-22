@@ -88,6 +88,24 @@ gets a certificate automatically. Then connect to `https://btw.example.com`.
 Without Docker, run `back-to-work serve --host 0.0.0.0` and put your own HTTPS
 proxy in front of it.
 
+### Claude Desktop chat, claude.ai, and mobile
+
+The chat apps cannot run the plugin. They can connect to the server directly.
+The server needs a public HTTPS address.
+
+1. On the server, make a token:
+   `back-to-work token create --name claude-app`
+2. In Claude, open Settings, then Connectors, and add a custom connector with
+   the URL `https://<your-server>/mcp`.
+3. Claude opens a page that asks for the token. Paste it and approve.
+
+Then ask, for example, "read back-to-work for owner/repo". The chat sees
+updates only when it reads. It is never woken. To end the connection, revoke
+the token.
+
+Other MCP clients can use the same URL with the header
+`Authorization: Bearer <token>`.
+
 ### Check the setup
 
 ```bash

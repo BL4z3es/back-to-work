@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-14. Version 0.1.0.
+Last updated: 2026-12-22. Version 0.1.0.
 
 Read this before you start new work. `SPEC.md` has the full design. This file
 says where the project stands and what to do next.
@@ -8,7 +8,7 @@ says where the project stands and what to do next.
 ## State
 
 - All build phases are done (`SPEC.md` section 10).
-- 108 automatic tests pass. CI passes on Linux and macOS, Python 3.9 to 3.13
+- 130 automatic tests pass. CI passes on Linux and macOS, Python 3.9 to 3.13
   (3.9 only on macOS: the newest Ubuntu runner has no 3.9).
 - A real Claude Code session (2.1.346) passed every trigger check in
   `docs/testing.md`.
@@ -20,6 +20,9 @@ says where the project stands and what to do next.
   `claude/lucid-hamilton-m9nuoj`). New work goes on a feature branch and
   merges into `main`.
 
+- The server has a remote MCP endpoint with OAuth (`SPEC.md` section 5.3), so
+  the chat in Claude Desktop and claude.ai can read and post.
+
 ## Not proven yet
 
 | Item | Why it matters |
@@ -28,6 +31,7 @@ says where the project stands and what to do next.
 | Setup in under 2 minutes for a new user, with a stopwatch. | It is the setup promise. Machine time is 1.5 s; user time is not measured. |
 | Idle wake-ups are worth their cost. | Each wake-up is one model turn. In tests, woken agents mostly noted the update and stopped. |
 | `asyncRewake` on Claude Code versions before 2.1.346. | Wake-ups are off below that version (`MIN_WAKE_VERSION` in `hooks.py`). |
+| A real Claude connector on the remote MCP endpoint. | Only the official MCP Python client was tested. |
 | Windows. | Hooks call `python3`. The state lock uses `fcntl`. |
 
 ## Next step (recommended)
@@ -47,4 +51,4 @@ Do not add features yet. Use the tool on one real project:
 ## Later
 
 See `SPEC.md` section 13 (open questions): PyPI release, a published Docker
-image, Windows, a hosted service, a remote MCP endpoint.
+image, Windows, a hosted service.
